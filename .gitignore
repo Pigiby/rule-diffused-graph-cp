@@ -1,0 +1,35 @@
+# Python bytecode / caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Tool caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+
+# SLURM job scripts and output (copied to the cluster with scp, not versioned)
+*.slurm
+slurm-*.out
+
+# Logs
+*.log
+logs/
+
+# Results, model checkpoints and cached tensors / arrays
+results/
+*.pt
+*.pth
+*.ckpt
+*.npz
