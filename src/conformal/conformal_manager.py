@@ -5,47 +5,29 @@ from typing import Any
 
 import numpy as np
 import torch
-import torch.nn.functional as F
 
-Weights = tuple[float, ...]
+from conformal.score_manager import ScoreManager, Weights
 
 
 class ConformalManager:
+    """Split conformal prediction with the score of a ScoreManager, its weights fixed or tuned.
 
-    method = "CP"
-    default_weights: Weights = ()
+    tuned: the weights minimise  size(w) / size(0) - w_singleton * hit(w) / hit(0)  on a tune set of
+    min(max_tune, |train|) test nodes; calibration and evaluation use the other test nodes.
+    n_iters times on the remaining test nodes: random calibration (min(max_calib, half of the test nodes)) /
+    evaluation partition, threshold q = the ceil((n + 1) coverage)-th smallest calibration score of the true class,
+    prediction set = the classes with score <= q; coverage, set_size, singleton_hit on the evaluation nodes.
+    """
 
-    def __init__(self, cfg: dict[str, Any], data, use_labels: bool = False, tuned: bool = False) -> None:
-        self.cfg, self.data = cfg["cp"], data
-        self.use_labels, self.tuned = use_labels, tuned
-        self.name = self.method + ("+L" if use_labels else "") + ("-tuned" if tuned else "")
-
-    # ------------------------------------------------------------------------------ what a subclass changes
-
-    def evidence(self, s: torch.Tensor) -> list[torch.Tensor]:
-        """Evidence matrices (n, n_classes) computed from the scores s, one per weight."""
-        return []
-
-    def grid(self) -> list[Weights]:
-        """Weights tried when tuning (weights 0 are always tried too)."""
-        return []
-
-    def combine(self, s: torch.Tensor, evidence: list[torch.Tensor], weights: Weights) -> torch.Tensor:
-        out = (1 - sum(weights)) * s
-        for w, e in zip(weights, evidence):
-            out = out + w * e
-        return out
-
-    # ------------------------------------------------------------------------------ shared
+    def __init__(self, cfg: dict[str, Any], scorer: ScoreManager, tuned: bool = False) -> None:
+        self.cfg, self.scorer, self.tuned = cfg["cp"], scorer, tuned
+        self.name = scorer.name + ("-tuned" if tuned else "")
 
     def run(self, logits: torch.Tensor, train: torch.Tensor, val: torch.Tensor, test: torch.Tensor,
             seed: int) -> dict[str, Any]:
-        y = self.data.y
+        y = self.scorer.data.y
         gen = torch.Generator().manual_seed(seed)
-        s = aps_scores(logits, gen)
-        if self.use_labels:
-            s = with_labels(s, torch.cat([train, val]), y)
-        ev = self.evidence(s)
+        s, ev = self.scorer.scores(logits, torch.cat([train, val]), gen)
 
         perm = test[torch.randperm(len(test), generator=gen)]
         if self.tuned:
@@ -53,8 +35,8 @@ class ConformalManager:
             tune, pool = perm[:n_tune], perm[n_tune:]
             weights = self.tune(s, ev, tune)
         else:
-            pool, weights = perm, self.default_weights
-        s_hat, y_pool = self.combine(s, ev, weights)[pool], y[pool]
+            pool, weights = perm, self.scorer.default_weights
+        s_hat, y_pool = self.scorer.combine(s, ev, weights)[pool], y[pool]
 
         n_cal = min(self.cfg["max_calib"], len(test) // 2)
         rows = []
@@ -64,24 +46,24 @@ class ConformalManager:
             q = threshold(s_hat[cal, y_pool[cal]], self.cfg["coverage"])
             rows.append(set_metrics(s_hat[ev_nodes] <= q, y_pool[ev_nodes]))
 
-        out: dict[str, Any] = {"method": self.name, "weights": weights}
+        out: dict[str, Any] = {"method": self.name, "score": self.scorer.score, "weights": weights}
         for key in rows[0]:
             values = [r[key] for r in rows]
             out[key], out[f"{key}_std"] = float(np.mean(values)), float(np.std(values))
         return out
 
     def tune(self, s: torch.Tensor, ev: list[torch.Tensor], tune: torch.Tensor) -> Weights:
-        """The weights of the grid with the smallest objective on the tune nodes (calibrated on themselves)."""
-        y = self.data.y[tune]
+        """The weights of the scorer's grid with the smallest objective on the tune nodes (calibrated on themselves)."""
+        y = self.scorer.data.y[tune]
         s_t, ev_t = s[tune], [e[tune] for e in ev]
 
         def size_and_hit(weights: Weights) -> tuple[float, float]:
-            sc = self.combine(s_t, ev_t, weights)
+            sc = self.scorer.combine(s_t, ev_t, weights)
             q = threshold(sc[torch.arange(len(y)), y], self.cfg["coverage"])
             m = set_metrics(sc <= q, y)
             return m["set_size"], m["singleton_hit"]
 
-        zero = (0.0,) * len(self.default_weights)
+        zero = (0.0,) * len(self.scorer.default_weights)
         size0, hit0 = size_and_hit(zero)
         hit0 = max(hit0, 1 / len(y))
 
@@ -89,30 +71,11 @@ class ConformalManager:
             return size / size0 - self.cfg["w_singleton"] * hit / hit0
 
         best_value, best = objective(size0, hit0), zero
-        for weights in self.grid():
+        for weights in self.scorer.grid():
             value = objective(*size_and_hit(weights))
             if value < best_value:
                 best_value, best = value, weights
         return best
-
-
-# ---------------------------------------------------------------------------------------------- helpers
-
-def aps_scores(logits: torch.Tensor, gen: torch.Generator) -> torch.Tensor:
-    """Randomised APS: s(v, c) = mass of the classes ranked above c + u * P(c | v), u ~ U(0, 1)."""
-    p = F.softmax(logits.double(), dim=1)
-    order = p.argsort(dim=1, descending=True)
-    p_sorted = p.gather(1, order)
-    mass_above = torch.empty_like(p).scatter_(1, order, p_sorted.cumsum(1) - p_sorted)
-    return mass_above + torch.rand(p.shape, generator=gen, dtype=p.dtype) * p
-
-
-def with_labels(s: torch.Tensor, idx: torch.Tensor, y: torch.Tensor) -> torch.Tensor:
-    """The scores of the nodes idx replaced by their one-hot label: 0 for the true class, 1 for the others."""
-    s = s.clone()
-    s[idx] = 1.0
-    s[idx, y[idx]] = 0.0
-    return s
 
 
 def threshold(cal_scores: torch.Tensor, coverage: float) -> float:
@@ -129,11 +92,3 @@ def set_metrics(pred: torch.Tensor, y: torch.Tensor) -> dict[str, float]:
     return {"coverage": hit.double().mean().item(),
             "set_size": sizes.double().mean().item(),
             "singleton_hit": ((sizes == 1) & hit).double().mean().item()}
-
-
-def weight_grid(step: float, n_weights: int) -> list[Weights]:
-    """Every combination of n_weights values in {0, step, 2 step, ...} with sum <= 1, except all zeros."""
-    values = np.round(np.arange(0, 1 + 1e-9, step), 6)
-    grid = [w for w in np.array(np.meshgrid(*[values] * n_weights)).reshape(n_weights, -1).T
-            if w.sum() <= 1 + 1e-9 and w.sum() > 0]
-    return [tuple(float(v) for v in w) for w in grid]

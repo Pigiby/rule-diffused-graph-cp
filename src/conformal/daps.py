@@ -5,15 +5,17 @@ from typing import Any
 import numpy as np
 import torch
 
-from conformal.conformal_manager import ConformalManager, Weights
+from conformal.score_manager import ScoreManager, Weights
 
 
-class DAPS(ConformalManager):
+class DAPS(ScoreManager):
+    """The base score diffused over the graph:  s_hat = (1 - λ) s + λ E,  E(v) = mean of s over the neighbours of v
+    (edges in both directions; s(v) if v has none). Fixed λ = cfg["cp"]["daps_lambda"]."""
 
     method = "DAPS"
 
-    def __init__(self, cfg: dict[str, Any], data, use_labels: bool = False, tuned: bool = False) -> None:
-        super().__init__(cfg, data, use_labels, tuned)
+    def __init__(self, cfg: dict[str, Any], data, use_labels: bool = False) -> None:
+        super().__init__(cfg, data, use_labels)
         self.default_weights = (self.cfg["daps_lambda"],)
         self.A, self.degree = neighbour_operator(data.edges, data.n)
 

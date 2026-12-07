@@ -5,16 +5,19 @@ from typing import Any
 
 import torch
 
-from conformal.conformal_manager import Weights, weight_grid
+from conformal.score_manager import Weights, weight_grid
 from conformal.daps import DAPS, neighbour_mean
 
 
 class SNAPS(DAPS):
+    """DAPS plus the evidence of the most similar nodes in feature space:
+    s_hat = (1 - λ - μ) s + λ K + μ E,  K(v) = similarity-weighted mean of s over the k = cfg["cp"]["knn_k"] nearest
+    nodes (cosine on the features), E as DAPS. Fixed λ = μ = 1/3."""
 
     method = "SNAPS"
 
-    def __init__(self, cfg: dict[str, Any], data, use_labels: bool = False, tuned: bool = False) -> None:
-        super().__init__(cfg, data, use_labels, tuned)
+    def __init__(self, cfg: dict[str, Any], data, use_labels: bool = False) -> None:
+        super().__init__(cfg, data, use_labels)
         self.default_weights = (1 / 3, 1 / 3)
         self.knn = knn_operator(data.x, self.cfg["knn_k"])
 
