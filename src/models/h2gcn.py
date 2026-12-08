@@ -52,7 +52,8 @@ class H2GCN(ModelManager):
 
     def __init__(self, cfg: dict[str, Any], data) -> None:
         super().__init__(cfg, data)
-        self.A1, self.A2 = two_hop_operators(data.edges, data.n)
+        A1, A2 = two_hop_operators(data.edges, data.n)
+        self.A1, self.A2 = A1.to(self.device), A2.to(self.device)
 
     def build_network(self) -> nn.Module:
         m = self.model_cfg

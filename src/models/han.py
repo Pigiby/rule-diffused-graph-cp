@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -14,11 +16,14 @@ class HAN(ModelManager):
 
     name = "HAN"
 
+    def __init__(self, cfg: dict[str, Any], data) -> None:
+        super().__init__(cfg, data)
+        metapaths = data.spec.get("han_metapaths", data.metapaths)
+        self.graphs = [data.relations[p].to(self.device) for p in metapaths]
+
     def build_network(self) -> nn.Module:
         m = self.model_cfg
-        metapaths = self.data.spec.get("han_metapaths", self.data.metapaths)
-        graphs = [self.data.relations[p] for p in metapaths]
-        return HANNetwork(self.data.x.shape[1], m["hidden"], m["heads"], len(self.data.classes), graphs,
+        return HANNetwork(self.data.x.shape[1], m["hidden"], m["heads"], len(self.data.classes), self.graphs,
                           m["semantic_hidden"], m["dropout"])
 
 

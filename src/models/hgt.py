@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -14,9 +16,15 @@ class HGT(ModelManager):
 
     name = "HGT"
 
+    def __init__(self, cfg: dict[str, Any], data) -> None:
+        super().__init__(cfg, data)
+        h = data.hetero
+        self.hetero = {"x": {t: x.to(self.device) for t, x in h["x"].items()}, "num_nodes": h["num_nodes"],
+                       "edges": {et: e.to(self.device) for et, e in h["edges"].items()}}
+
     def build_network(self) -> nn.Module:
         m = self.model_cfg
-        return HGTNetwork(self.data.hetero, self.data.target, m["hidden"], m["heads"], m["layers"],
+        return HGTNetwork(self.hetero, self.data.target, m["hidden"], m["heads"], m["layers"],
                           len(self.data.classes), m["dropout"])
 
 

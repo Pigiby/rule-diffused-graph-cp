@@ -18,7 +18,7 @@ class GCN(ModelManager):
 
     def __init__(self, cfg: dict[str, Any], data) -> None:
         super().__init__(cfg, data)
-        self.A = normalized_adjacency(data.edges, data.n)
+        self.A = normalized_adjacency(data.edges, data.n).to(self.device)
 
     def build_network(self) -> nn.Module:
         m = self.model_cfg

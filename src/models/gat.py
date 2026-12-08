@@ -15,9 +15,13 @@ class GAT(ModelManager):
 
     name = "GAT"
 
+    def __init__(self, cfg: dict[str, Any], data) -> None:
+        super().__init__(cfg, data)
+        self.edges = data.edges.to(self.device)
+
     def build_network(self) -> nn.Module:
         m = self.model_cfg
-        return GATNetwork(self.data.x.shape[1], m["hidden"], m["heads"], len(self.data.classes), self.data.edges,
+        return GATNetwork(self.data.x.shape[1], m["hidden"], m["heads"], len(self.data.classes), self.edges,
                           m["dropout"])
 
 
