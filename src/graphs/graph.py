@@ -27,15 +27,20 @@ class GraphDataManager:
         return self.cfg["graph"]["seed"] + k
 
     def split(self, k: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """n_train / n_val nodes per class, the rest test (sorted indices)."""
+        """Stratified split of the labelled nodes, the rest test (sorted indices). Per class, cfg["split"] gives
+        either n_train_per_class / n_val_per_class nodes or train_fraction / val_fraction of the class."""
         sp = self.cfg["split"]
-        n_train, n_val = sp["n_train_per_class"], sp["n_val_per_class"]
         labels = self.y.numpy()
         rng = np.random.default_rng(self.seed(k))
         train, val, test = [], [], []
         for c in range(int(labels.max()) + 1):
             idx = np.where(labels == c)[0]
             rng.shuffle(idx)
+            if "train_fraction" in sp:
+                n_train = round(sp["train_fraction"] * len(idx))
+                n_val = round(sp["val_fraction"] * len(idx))
+            else:
+                n_train, n_val = sp["n_train_per_class"], sp["n_val_per_class"]
             train.append(idx[:n_train])
             val.append(idx[n_train:n_train + n_val])
             test.append(idx[n_train + n_val:])
