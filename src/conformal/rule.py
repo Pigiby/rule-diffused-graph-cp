@@ -16,15 +16,49 @@ class RULE(ScoreManager):
     E(v, a) = mean over the rules with head a of the mean of s(u, b) over the nodes u that the atom R links to v
     (R(X,Y): u with an edge v -> u; R(Y,X): u with an edge u -> v; s(v, a) if there is none), and E(v, a) = s(v, a)
     for the classes that head no rule. Fixed λ = cfg["cp"]["rule_lambda"].
-    The rules are read again at every call, so they can change between splits (e.g. mined on the labelled nodes)."""
+    The rules are read again at every call, so they can change between splits (e.g. mined on the labelled nodes).
+    rule_filter (None: every rule of data.rules): keep only the rules with p+ >= min_pos and p- >= min_neg,
+    measured on the linked pairs of labelled nodes (estimate_on "labelled": train + val of the split) or of all the
+    nodes (estimate_on "all", which uses the test labels too)."""
 
     method = "RULE"
 
-    def __init__(self, cfg: dict[str, Any], data, use_labels: bool = False) -> None:
+    def __init__(self, cfg: dict[str, Any], data, use_labels: bool = False,
+                 rule_filter: dict[str, Any] | None = None) -> None:
         super().__init__(cfg, data, use_labels)
         self.default_weights = (self.cfg["rule_lambda"],)
         self.parser = RuleParser(data.classes, list(data.relations))
         self.operators: dict[tuple[str, str], tuple[torch.Tensor, torch.Tensor]] = {}
+        self.rule_filter = rule_filter
+        self.rules: list[str] = data.rules
+        self.selected: dict[bytes, list[str]] = {}
+
+    def scores(self, logits: torch.Tensor, labelled: torch.Tensor, gen: torch.Generator
+               ) -> tuple[torch.Tensor, list[torch.Tensor]]:
+        self.rules = self.select(labelled)
+        return super().scores(logits, labelled, gen)
+
+    def rule_table(self, labelled: torch.Tensor) -> list[dict[str, Any]]:
+        """p+, p- of every rule of data.rules (on the pairs that the filter looks at) and whether it is kept."""
+        f = self.rule_filter or {}
+        mask = torch.ones(self.data.n, dtype=torch.bool)
+        if f.get("estimate_on", "all") == "labelled":
+            mask = torch.zeros(self.data.n, dtype=torch.bool)
+            mask[labelled] = True
+        rows = []
+        for r in self.parser.read(self.data.rules):
+            p_pos, p_neg = rule_probabilities(r, self.data.relations[r.relation], self.data.y, mask)
+            kept = not f or (p_pos >= f["min_pos"] and p_neg >= f["min_neg"])
+            rows.append({"rule": r.text, "p+": p_pos, "p-": p_neg, "kept": kept})
+        return rows
+
+    def select(self, labelled: torch.Tensor) -> list[str]:
+        if self.rule_filter is None:
+            return self.data.rules
+        key = b"all" if self.rule_filter.get("estimate_on", "all") == "all" else np.sort(labelled.numpy()).tobytes()
+        if key not in self.selected:
+            self.selected[key] = [row["rule"] for row in self.rule_table(labelled) if row["kept"]]
+        return self.selected[key]
 
     def operator(self, rule: Rule) -> tuple[torch.Tensor, torch.Tensor]:
         key = (rule.relation, rule.direction)
@@ -36,7 +70,7 @@ class RULE(ScoreManager):
 
     def evidence(self, s: torch.Tensor) -> list[torch.Tensor]:
         total, count = torch.zeros_like(s), torch.zeros(s.shape[1], dtype=s.dtype)
-        for r in self.parser.read(self.data.rules):
+        for r in self.parser.read(self.rules):
             A, degree = self.operator(r)
             mean_body = torch.sparse.mm(A, s[:, [r.body_class]]).squeeze(1) / degree.clamp_min(1)
             total[:, r.head_class] += torch.where(degree > 0, mean_body, s[:, r.head_class])
@@ -93,3 +127,15 @@ def directed_operator(edges: torch.Tensor, n: int) -> tuple[torch.Tensor, torch.
     A = torch.sparse_coo_tensor(edges, torch.ones(edges.shape[1], dtype=torch.float64), (n, n)).coalesce()
     A = torch.sparse_coo_tensor(A.indices(), torch.ones_like(A.values()), (n, n)).coalesce()
     return A, torch.sparse.sum(A, dim=1).to_dense()
+
+
+def rule_probabilities(rule: Rule, edges: torch.Tensor, y: torch.Tensor, mask: torch.Tensor) -> tuple[float, float]:
+    """p+ = P(class(x) = a | R(x,u), class(u) = b) and p- = P(class(x) != a | R(x,u), class(u) != b) of the rule
+    has_label(X,a) <= R(X,Y), has_label(Y,b), over the linked pairs (x, u) with both nodes in mask (nan if none)."""
+    x, u = edges if rule.direction == "successors" else edges.flip(0)
+    keep = mask[x] & mask[u] & (y[x] >= 0) & (y[u] >= 0)
+    cx, cu = y[x][keep], y[u][keep]
+    body = cu == rule.body_class
+    p_pos = (cx[body] == rule.head_class).double().mean().item() if body.any() else float("nan")
+    p_neg = (cx[~body] != rule.head_class).double().mean().item() if (~body).any() else float("nan")
+    return p_pos, p_neg
