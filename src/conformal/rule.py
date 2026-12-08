@@ -47,9 +47,9 @@ class RULE(ScoreManager):
             mask[labelled] = True
         rows = []
         for r in self.parser.read(self.data.rules):
-            p_pos, p_neg = rule_probabilities(r, self.data.relations[r.relation], self.data.y, mask)
+            p_pos, p_neg, n_pos, n_neg = rule_probabilities(r, self.data.relations[r.relation], self.data.y, mask)
             kept = not f or (p_pos >= f["min_pos"] and p_neg >= f["min_neg"])
-            rows.append({"rule": r.text, "p+": p_pos, "p-": p_neg, "kept": kept})
+            rows.append({"rule": r.text, "p+": p_pos, "p-": p_neg, "pairs+": n_pos, "pairs-": n_neg, "kept": kept})
         return rows
 
     def select(self, labelled: torch.Tensor) -> list[str]:
@@ -80,6 +80,56 @@ class RULE(ScoreManager):
     def grid(self) -> list[Weights]:
         step = self.cfg["lambda_step"]
         return [(float(lam),) for lam in np.round(np.arange(step, 1 - 1e-9, step), 6)]
+
+
+class WeightedRULE(RULE):
+    """RULE with the rules weighted by their p+, as in s_hat(a) = (1 - β) s(a) + β Σ_ρ β_ρ DT_ρ(a):
+    E(v, a) = Σ_ρ w_ρ DT_ρ(v) / Σ_ρ w_ρ over the rules with head a that link v to at least one node
+    (DT_ρ(v) = mean of s(u, b) over those nodes), and E(v, a) = s(v, a) if no rule links v. w_ρ = p+ of the rule
+    on the linked pairs of labelled nodes (train + val of the split; cfg["cp"]["rule_weights_on"] = "all" uses every
+    label); a rule without any such pair gets weight 0. β is λ of RULE (fixed rule_lambda, or tuned)."""
+
+    method = "RULE-w"
+
+    def __init__(self, cfg: dict[str, Any], data, use_labels: bool = False,
+                 rule_filter: dict[str, Any] | None = None) -> None:
+        super().__init__(cfg, data, use_labels, rule_filter)
+        self.weights: dict[str, float] = {}
+        self.weight_cache: dict[bytes, dict[str, float]] = {}
+
+    def scores(self, logits: torch.Tensor, labelled: torch.Tensor, gen: torch.Generator
+               ) -> tuple[torch.Tensor, list[torch.Tensor]]:
+        self.weights = self.rule_weights(labelled)
+        return super().scores(logits, labelled, gen)
+
+    def rule_weights(self, labelled: torch.Tensor) -> dict[str, float]:
+        """p+ of every rule of data.rules (0 if it cannot be measured)."""
+        on_all = self.cfg.get("rule_weights_on", "labelled") == "all"
+        key = b"all" if on_all else np.sort(labelled.numpy()).tobytes()
+        if key not in self.weight_cache:
+            mask = torch.ones(self.data.n, dtype=torch.bool)
+            if not on_all:
+                mask = torch.zeros(self.data.n, dtype=torch.bool)
+                mask[labelled] = True
+            weights = {}
+            for r in self.parser.read(self.data.rules):
+                p_pos = rule_probabilities(r, self.data.relations[r.relation], self.data.y, mask)[0]
+                weights[r.text] = 0.0 if np.isnan(p_pos) else p_pos
+            self.weight_cache[key] = weights
+        return self.weight_cache[key]
+
+    def evidence(self, s: torch.Tensor) -> list[torch.Tensor]:
+        total, weight = torch.zeros_like(s), torch.zeros_like(s)
+        for r in self.parser.read(self.rules):
+            w = self.weights.get(r.text, 0.0)
+            if w <= 0:
+                continue
+            A, degree = self.operator(r)
+            linked = (degree > 0).to(s.dtype)
+            mean_body = torch.sparse.mm(A, s[:, [r.body_class]]).squeeze(1) / degree.clamp_min(1)
+            total[:, r.head_class] += w * linked * mean_body
+            weight[:, r.head_class] += w * linked
+        return [torch.where(weight > 0, total / weight.clamp_min(1e-12), s)]
 
 
 @dataclass(frozen=True)
@@ -129,13 +179,15 @@ def directed_operator(edges: torch.Tensor, n: int) -> tuple[torch.Tensor, torch.
     return A, torch.sparse.sum(A, dim=1).to_dense()
 
 
-def rule_probabilities(rule: Rule, edges: torch.Tensor, y: torch.Tensor, mask: torch.Tensor) -> tuple[float, float]:
+def rule_probabilities(rule: Rule, edges: torch.Tensor, y: torch.Tensor, mask: torch.Tensor
+                       ) -> tuple[float, float, int, int]:
     """p+ = P(class(x) = a | R(x,u), class(u) = b) and p- = P(class(x) != a | R(x,u), class(u) != b) of the rule
-    has_label(X,a) <= R(X,Y), has_label(Y,b), over the linked pairs (x, u) with both nodes in mask (nan if none)."""
+    has_label(X,a) <= R(X,Y), has_label(Y,b), over the linked pairs (x, u) with both nodes in mask (nan if none),
+    and the number of pairs behind each (class(u) = b, class(u) != b)."""
     x, u = edges if rule.direction == "successors" else edges.flip(0)
     keep = mask[x] & mask[u] & (y[x] >= 0) & (y[u] >= 0)
     cx, cu = y[x][keep], y[u][keep]
     body = cu == rule.body_class
     p_pos = (cx[body] == rule.head_class).double().mean().item() if body.any() else float("nan")
     p_neg = (cx[~body] != rule.head_class).double().mean().item() if (~body).any() else float("nan")
-    return p_pos, p_neg
+    return p_pos, p_neg, int(body.sum()), int((~body).sum())

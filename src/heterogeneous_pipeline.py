@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from conformal import DAPS, RULE, SNAPS, ConformalManager, ScoreManager
+from conformal import DAPS, RULE, SNAPS, ConformalManager, ScoreManager, WeightedRULE
 from graphs import HeterogeneousDataManager
 from models import GCN, HAN, HGT
 from models.gat import GAT
@@ -59,9 +59,10 @@ for name in datasets:
     splits = [data.split(k) for k in range(cfg["split"]["n_splits"])]
 
     # one run per rule set: same models and splits, only the rules used by RULE change
-    rule_methods = {run: [ConformalManager(cfg, RULE(cfg, data, use_labels=use_labels, rule_filter=rule_filter),
+    # RULE: plain mean of the rules; RULE-w: mean weighted by the p+ of the rules
+    rule_methods = {run: [ConformalManager(cfg, Scorer(cfg, data, use_labels=use_labels, rule_filter=rule_filter),
                                            tuned=tuned)
-                          for use_labels in (False, True) for tuned in (False, True)]
+                          for Scorer in (RULE, WeightedRULE) for use_labels in (False, True) for tuned in (False, True)]
                     for run, rule_filter in runs.items()}
     labelled0 = torch.cat(splits[0][:2])
     print("  rules (p+, p- on " + (cfg["cp"]["rule_sets"].get("filtered") or {}).get("estimate_on", "all")

@@ -25,7 +25,7 @@
             "max_epochs": 1000, "patience": 100}
   },
   "cp": {"score": "aps", "coverage": 0.9, "n_iters": 100, "max_calib": 1000, "max_tune": 500, "w_singleton": 1.0,
-         "lambda_step": 0.05, "daps_lambda": 0.5, "rule_lambda": 0.5, "knn_k": 20,
+         "lambda_step": 0.05, "daps_lambda": 0.5, "rule_lambda": 0.5, "knn_k": 20, "rule_weights_on": "labelled",
          "rule_sets": {"filtered": {"min_pos": [0.4, 0.5, 0.6, 0.7, 0.8], "min_neg": [0.7, 0.8, 0.9],
-                                    "estimate_on": "all"}}}
+                                    "estimate_on": "labelled"}}}
 }
