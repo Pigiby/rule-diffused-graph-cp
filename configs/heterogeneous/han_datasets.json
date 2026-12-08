@@ -1,0 +1,29 @@
+{
+  "data_dir": "data",
+  "run": ["dblp", "acm", "imdb"],
+  "datasets": {
+    "dblp": {"rules": "configs/heterogeneous/rules/dblp.txt", "loader": "DBLP", "target": "author", "model_metapath": "APA",
+             "metapaths": {"APA": ["author", "paper", "author"],
+                           "APCPA": ["author", "paper", "conference", "paper", "author"],
+                           "APTPA": ["author", "paper", "term", "paper", "author"]}},
+    "acm": {"rules": "configs/heterogeneous/rules/acm.txt", "loader": "HGB-ACM", "target": "paper", "model_metapath": "PAP",
+            "metapaths": {"PAP": ["paper", "author", "paper"],
+                          "PSP": ["paper", "subject", "paper"],
+                          "PP": ["paper", "paper"]}},
+    "imdb": {"rules": "configs/heterogeneous/rules/imdb.txt", "loader": "IMDB", "target": "movie", "model_metapath": "MDM",
+             "metapaths": {"MAM": ["movie", "actor", "movie"],
+                           "MDM": ["movie", "director", "movie"]}}
+  },
+  "graph": {"seed": 42},
+  "split": {"n_splits": 10, "n_train_per_class": 20, "n_val_per_class": 20},
+  "models": {
+    "GCN": {"hidden": 64, "dropout": 0.8, "lr": 0.01, "weight_decay": 0.001, "max_epochs": 1000, "patience": 100},
+    "GAT": {"hidden": 8, "heads": 8, "dropout": 0.6, "lr": 0.01, "weight_decay": 0.0005, "max_epochs": 1000, "patience": 100},
+    "HAN": {"hidden": 8, "heads": 8, "semantic_hidden": 128, "dropout": 0.6, "lr": 0.005, "weight_decay": 0.001,
+            "max_epochs": 1000, "patience": 100},
+    "HGT": {"hidden": 64, "heads": 4, "layers": 2, "dropout": 0.5, "lr": 0.005, "weight_decay": 0.001,
+            "max_epochs": 1000, "patience": 100}
+  },
+  "cp": {"score": "aps", "coverage": 0.9, "n_iters": 100, "max_calib": 1000, "max_tune": 500, "w_singleton": 1.0,
+         "lambda_step": 0.05, "daps_lambda": 0.5, "rule_lambda": 0.5, "knn_k": 20}
+}

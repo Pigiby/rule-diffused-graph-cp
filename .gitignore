@@ -27,9 +27,16 @@ slurm-*.out
 *.log
 logs/
 
+# Datasets (downloaded by PyG)
+/data
+
 # Results, model checkpoints and cached tensors / arrays
 results/
 *.pt
 *.pth
 *.ckpt
 *.npz
+
+# Analysis notebooks and the presentation (kept local)
+notebook/
+presentation/

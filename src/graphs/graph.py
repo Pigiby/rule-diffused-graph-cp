@@ -14,12 +14,14 @@ class GraphDataManager:
         self.cfg = cfg
 
     def set_graph(self, labels: np.ndarray, features: np.ndarray, edge_index: np.ndarray, n_classes: int) -> None:
-        """Store the graph as tensors."""
-        self.x = torch.tensor(features, dtype=torch.float32)
-        self.y = torch.tensor(labels, dtype=torch.long)
-        self.edges = torch.tensor(edge_index, dtype=torch.long)        # row 0: x, row 1: y (x -> y)
+        """Store the graph as tensors. relations: the edges of every relation the rules can use (by name);
+        here only `edge`, the graph itself."""
+        self.x = torch.as_tensor(features, dtype=torch.float32)
+        self.y = torch.as_tensor(labels, dtype=torch.long)
+        self.edges = torch.as_tensor(edge_index, dtype=torch.long)     # row 0: x, row 1: y (x -> y)
         self.n = len(self.y)
         self.classes = [f"class_{c}" for c in range(n_classes)]
+        self.relations: dict[str, torch.Tensor] = {EDGE: self.edges}
 
     def seed(self, k: int) -> int:
         return self.cfg["graph"]["seed"] + k

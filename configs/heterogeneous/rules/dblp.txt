@@ -1,0 +1,20 @@
+# DBLP: rules on the authors, 4 research areas; a metapath links two nodes of the same class.
+# Metapaths (relations of the rules):
+#   APA(X,Y) = writes(X,P), writes(Y,P)
+#   APCPA(X,Y) = writes(X,P1), published_in(P1,C), published_in(P2,C), writes(Y,P2)
+#   APTPA(X,Y) = writes(X,P1), has_term(P1,T), has_term(P2,T), writes(Y,P2)
+
+has_label(X,class_0) <= APA(X,Y), has_label(Y,class_0)
+has_label(X,class_1) <= APA(X,Y), has_label(Y,class_1)
+has_label(X,class_2) <= APA(X,Y), has_label(Y,class_2)
+has_label(X,class_3) <= APA(X,Y), has_label(Y,class_3)
+
+has_label(X,class_0) <= APCPA(X,Y), has_label(Y,class_0)
+has_label(X,class_1) <= APCPA(X,Y), has_label(Y,class_1)
+has_label(X,class_2) <= APCPA(X,Y), has_label(Y,class_2)
+has_label(X,class_3) <= APCPA(X,Y), has_label(Y,class_3)
+
+has_label(X,class_0) <= APTPA(X,Y), has_label(Y,class_0)
+has_label(X,class_1) <= APTPA(X,Y), has_label(Y,class_1)
+has_label(X,class_2) <= APTPA(X,Y), has_label(Y,class_2)
+has_label(X,class_3) <= APTPA(X,Y), has_label(Y,class_3)

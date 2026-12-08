@@ -1,0 +1,12 @@
+# IMDB: rules on the movies, 3 genres; a metapath links two nodes of the same class.
+# Metapaths (relations of the rules):
+#   MAM(X,Y) = has_actor(X,A), has_actor(Y,A)
+#   MDM(X,Y) = directed_by(X,D), directed_by(Y,D)
+
+has_label(X,class_0) <= MAM(X,Y), has_label(Y,class_0)
+has_label(X,class_1) <= MAM(X,Y), has_label(Y,class_1)
+has_label(X,class_2) <= MAM(X,Y), has_label(Y,class_2)
+
+has_label(X,class_0) <= MDM(X,Y), has_label(Y,class_0)
+has_label(X,class_1) <= MDM(X,Y), has_label(Y,class_1)
+has_label(X,class_2) <= MDM(X,Y), has_label(Y,class_2)
