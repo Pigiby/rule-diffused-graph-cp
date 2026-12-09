@@ -12,17 +12,23 @@ from models.model_manager import ModelManager
 
 
 class GCN(ModelManager):
-    """Two-layer GCN (Kipf & Welling, ICLR 2017) on the undirected graph with self-loops."""
+    """Two-layer GCN (Kipf & Welling, ICLR 2017) on an undirected graph with self-loops. As the baseline of MAGNN
+    (Fu et al., WWW 2020), it is trained on every graph of data.model_graphs() (the metapath graphs of a
+    heterogeneous dataset) and the best one on val is kept."""
 
     name = "GCN"
 
     def __init__(self, cfg: dict[str, Any], data) -> None:
         super().__init__(cfg, data)
-        self.A = normalized_adjacency(data.edges, data.n).to(self.device)
+        self.adjacency = {name: normalized_adjacency(edges, data.n).to(self.device)
+                          for name, edges in data.model_graphs().items()}
 
-    def build_network(self) -> nn.Module:
+    def graphs(self) -> dict[str, Any]:
+        return self.adjacency
+
+    def build_network(self, graph: torch.Tensor) -> nn.Module:
         m = self.model_cfg
-        return GCNNetwork(self.data.x.shape[1], m["hidden"], len(self.data.classes), self.A, m["dropout"])
+        return GCNNetwork(self.data.x.shape[1], m["hidden"], len(self.data.classes), graph, m["dropout"])
 
 
 class GCNNetwork(nn.Module):

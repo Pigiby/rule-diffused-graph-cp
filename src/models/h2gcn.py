@@ -55,7 +55,7 @@ class H2GCN(ModelManager):
         A1, A2 = two_hop_operators(data.edges, data.n)
         self.A1, self.A2 = A1.to(self.device), A2.to(self.device)
 
-    def build_network(self) -> nn.Module:
+    def build_network(self, graph=None) -> nn.Module:
         m = self.model_cfg
         return H2GCNNetwork(self.data.x.shape[1], m["hidden"], len(self.data.classes), self.A1, self.A2,
                             k=m["k"], dropout=m["dropout"])

@@ -7,17 +7,19 @@
   "grid": {
     "n_nodes": [1000, 2500, 5000, 10000],
     "out_degree": [5, 10, 15, 20],
-    "p1_pos": [0.5, 0.7, 0.9],
-    "p1_neg": [0.6, 0.75, 0.9],
-    "p2_pos": [0.5, 0.7, 0.9],
-    "p2_neg": [0.6, 0.75, 0.9]
+    "p1_pos": [0.1, 0.3, 0.5, 0.7, 0.9],
+    "p1_neg": [0.1, 0.3, 0.5, 0.7, 0.9],
+    "p2_pos": [0.1, 0.3, 0.5, 0.7, 0.9],
+    "p2_neg": [0.1, 0.3, 0.5, 0.7, 0.9]
   },
   "graph": {"n_features": 16, "centroid_scale": 0.6, "seed": 42},
-  "split": {"n_splits": 5, "n_train_per_class": 20, "n_val_per_class": 20},
+  "split": {"n_splits": 10, "n_train_per_class": 20, "n_val_per_class": 20},
   "models": {
+    "DirGNN": {"hidden": 64, "layers": 2, "alpha": 0.5, "dropout": 0.5, "lr": 0.005, "weight_decay": 0.0005, "max_epochs": 500, "patience": 50},
+    "MagNet": {"hidden": 32, "K": 1, "layers": 2, "q": [0.05, 0.15, 0.25], "dropout": 0.5, "lr": 0.005, "weight_decay": 0.0005, "max_epochs": 500, "patience": 50},
     "H2GCN": {"hidden": 32, "k": 2, "dropout": 0.5, "lr": 0.01, "weight_decay": 0.0005, "max_epochs": 500, "patience": 50},
     "GCN": {"hidden": 32, "dropout": 0.5, "lr": 0.01, "weight_decay": 0.0005, "max_epochs": 500, "patience": 50}
   },
   "cp": {"score": "aps", "coverage": 0.9, "n_iters": 100, "max_calib": 1000, "max_tune": 500, "w_singleton": 1.0,
-         "lambda_step": 0.05, "daps_lambda": 0.5, "rule_lambda": 0.5, "knn_k": 20}
+         "lambda_step": 0.05, "daps_lambda": 0.5, "rule_lambda": 0.5, "hop_k": 10, "knn_k": 20}
 }

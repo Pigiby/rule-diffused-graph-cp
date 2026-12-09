@@ -15,17 +15,16 @@
                            "MDM": ["movie", "director", "movie"]}}
   },
   "graph": {"seed": 42},
-  "split": {"n_splits": 10, "n_train_per_class": 20, "n_val_per_class": 20},
+  "split": {"n_splits": 10, "train_fraction": 0.2, "val_fraction": 0.1},
   "models": {
-    "GCN": {"hidden": 64, "dropout": 0.8, "lr": 0.01, "weight_decay": 0.001, "max_epochs": 1000, "patience": 100},
-    "GAT": {"hidden": 8, "heads": 8, "dropout": 0.6, "lr": 0.01, "weight_decay": 0.0005, "max_epochs": 1000, "patience": 100},
-    "HAN": {"hidden": 8, "heads": 8, "semantic_hidden": 128, "dropout": 0.6, "lr": 0.005, "weight_decay": 0.001,
-            "max_epochs": 1000, "patience": 100},
-    "HGT": {"hidden": 64, "heads": 4, "layers": 2, "dropout": 0.5, "lr": 0.005, "weight_decay": 0.001,
-            "max_epochs": 1000, "patience": 100}
+    "GCN": {"hidden": 64, "dropout": 0.5, "lr": 0.005, "weight_decay": 0.001, "max_epochs": 100, "patience": 30},
+    "GAT": {"hidden": 8, "heads": 8, "dropout": 0.5, "lr": 0.005, "weight_decay": 0.001, "max_epochs": 300,
+            "patience": 100},
+    "HAN": {"hidden": 8, "heads": 8, "semantic_hidden": 128, "dropout": 0.5, "lr": 0.005, "weight_decay": 0.001,
+            "max_epochs": 100, "patience": 30},
+    "MAGNN": {"hidden": 64, "heads": 8, "semantic_hidden": 128, "max_instances": 100, "dropout": 0.5,
+              "lr": 0.005, "weight_decay": 0.001, "max_epochs": 100, "patience": 30}
   },
   "cp": {"score": "aps", "coverage": 0.9, "n_iters": 100, "max_calib": 1000, "max_tune": 500, "w_singleton": 1.0,
-         "lambda_step": 0.05, "daps_lambda": 0.5, "rule_lambda": 0.5, "knn_k": 20, "rule_weights_on": "labelled",
-         "rule_sets": {"filtered": {"min_pos": [0.4, 0.5, 0.6, 0.7, 0.8], "min_neg": [0.7, 0.8, 0.9],
-                                    "estimate_on": "labelled"}}}
+         "lambda_step": 0.05, "daps_lambda": 0.5, "rule_lambda": 0.5, "hop_k": 10, "knn_k": 20}
 }

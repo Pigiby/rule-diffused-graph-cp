@@ -7,17 +7,19 @@ import numpy as np
 import scipy.sparse as sp
 import torch
 
-from graphs.graph import GraphDataManager
+from graphs.graph import GraphDataManager, undirected
 
 
 class HeterogeneousDataManager(GraphDataManager):
     """A heterogeneous graph of HAN (DBLP, ACM, IMDB) seen through its metapaths.
 
     load(name) reads cfg["datasets"][name]: the target node type (features and labels), its symmetric metapaths
-    (node types, e.g. APCPA = author, paper, conference, paper, author) and model_metapath, the graph of DAPS / SNAPS
-    (data.edges). Every metapath is a relation of the rules (data.relations); the rules (data.rules) are read from the
-    file spec["rules"], one per line, # comments: e.g.  has_label(X,class_0) <= APA(X,Y), has_label(Y,class_0).
-    The whole heterogeneous graph is kept in data.hetero (for HGT); HAN uses the metapath graphs.
+    (node types, e.g. APCPA = author, paper, conference, paper, author) and model_metapath (data.edges). Every metapath
+    is a relation of the rules (data.relations) and a graph GCN / GAT can be trained on (model_graphs); the rules
+    (data.rules) are read from the file spec["rules"], one per line, # comments: e.g.
+    has_label(X,class_0) <= APA(X,Y), has_label(Y,class_0).
+    The whole heterogeneous graph is kept in data.hetero (MAGNN, HGT, and the hop neighbourhood of DAPS);
+    HAN uses the metapath graphs.
     """
 
     def load(self, name: str) -> None:
@@ -35,8 +37,21 @@ class HeterogeneousDataManager(GraphDataManager):
         self.hetero = {"x": {t: graph[t].x.float() for t in graph.node_types if "x" in graph[t]},
                        "num_nodes": {t: graph[t].num_nodes for t in graph.node_types},
                        "edges": {et: graph[et].edge_index for et in graph.edge_types}}
-        self.info = {"dataset": name, "model_metapath": spec["model_metapath"]}
+        self.info = {"dataset": name}
         self.rules = read_rules(Path(spec["rules"]))
+
+    def full_graph(self) -> tuple[sp.csr_matrix, np.ndarray]:
+        """Every node of every type (types one after the other, in data.hetero["num_nodes"] order), every edge type,
+        undirected; the target nodes are the classified ones."""
+        offset, start = {}, 0
+        for t, n in self.hetero["num_nodes"].items():
+            offset[t], start = start, start + n
+        edges = np.hstack([e.numpy() + np.array([[offset[et[0]]], [offset[et[2]]]])
+                           for et, e in self.hetero["edges"].items()])
+        return undirected(edges, start), offset[self.target] + np.arange(self.n)
+
+    def model_graphs(self) -> dict[str, torch.Tensor]:
+        return {m: self.relations[m] for m in self.metapaths}
 
     def stats(self) -> list[dict[str, Any]]:
         """Per metapath: edges, mean degree, isolated nodes, homophily (labelled pairs)."""

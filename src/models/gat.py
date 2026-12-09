@@ -11,17 +11,22 @@ from models.model_manager import ModelManager
 
 
 class GAT(ModelManager):
-    """Two-layer GAT (Velickovic et al., ICLR 2018) on the graph of data.edges (self-loops added by GATConv)."""
+    """Two-layer GAT (Velickovic et al., ICLR 2018), self-loops added by GATConv. As the baseline of MAGNN
+    (Fu et al., WWW 2020), it is trained on every graph of data.model_graphs() (the metapath graphs of a
+    heterogeneous dataset) and the best one on val is kept."""
 
     name = "GAT"
 
     def __init__(self, cfg: dict[str, Any], data) -> None:
         super().__init__(cfg, data)
-        self.edges = data.edges.to(self.device)
+        self.edges = {name: edges.to(self.device) for name, edges in data.model_graphs().items()}
 
-    def build_network(self) -> nn.Module:
+    def graphs(self) -> dict[str, Any]:
+        return self.edges
+
+    def build_network(self, graph: torch.Tensor) -> nn.Module:
         m = self.model_cfg
-        return GATNetwork(self.data.x.shape[1], m["hidden"], m["heads"], len(self.data.classes), self.edges,
+        return GATNetwork(self.data.x.shape[1], m["hidden"], m["heads"], len(self.data.classes), graph,
                           m["dropout"])
 
 

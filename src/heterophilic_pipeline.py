@@ -6,9 +6,9 @@ from pathlib import Path
 
 import numpy as np
 
-from conformal import DAPS, RULE, SNAPS, ConformalManager, ScoreManager
+from conformal import cp_methods
 from graphs import HeterophilicDataManager
-from models import GCN, H2GCN
+from models import GCN, H2GCN, DirGNN, MagNet
 
 cfg = json.loads(Path("configs/synthetic/heterophily_sweep.json").read_text())
 results_dir = Path("results/heterophilic_synthetic")
@@ -27,7 +27,8 @@ print(f"task {task} of {n_tasks}: {len(my_configs)} of {len(grid)} configuration
 
 # one results file per model (and task): results/heterophilic_synthetic/<model>/results[_task<t>].csv,
 # one row per configuration, split and CP method
-Models = (H2GCN, GCN)
+# directed GNNs (the ones shown in the results) and the H2GCN / GCN baselines
+Models = (DirGNN, MagNet, H2GCN, GCN)
 results_files = {}
 for Model in Models:
     (results_dir / Model.name).mkdir(parents=True, exist_ok=True)
@@ -54,12 +55,9 @@ for i, values in my_configs:
         continue
     n_ok += 1
 
-    # scores: the standard one (cfg["cp"]["score"]: APS or 1-p) and the ones with evidence, with and without +L
-    standard = ScoreManager(cfg, data)
-    scorers = [Scorer(cfg, data, use_labels=use_labels) for Scorer in (DAPS, SNAPS, RULE) for use_labels in (False, True)]
-    # CP methods: the standard score, and every evidence score with fixed and tuned weights
-    methods = [ConformalManager(cfg, standard)]
-    methods += [ConformalManager(cfg, scorer, tuned=tuned) for scorer in scorers for tuned in (False, True)]
+    # CP methods: the standard score (cfg["cp"]["score"]: APS or 1-p), then DAPS, SNAPS, RULE, RULE+H, RULE+H+S
+    # (weights per component, or evi of the rules and beta), without / with +L, fixed / tuned
+    methods = cp_methods(cfg, data)
 
     print(f"[{i}/{len(grid)}] {data.name}", flush=True)
     for Model in Models:
@@ -68,12 +66,13 @@ for i, values in my_configs:
         for k in range(cfg["split"]["n_splits"]):
             train, val, test = data.split(k)
             logits = model.fit(train, val, data.seed(k))
-            acc = model.accuracy(logits, test)
+            acc, f1 = model.accuracy(logits, test), model.macro_f1(logits, test)
             test_accs.append(acc)
             for method in methods:
                 result = method.run(logits, train, val, test, data.seed(k))
                 result["weights"] = " ".join(f"{w:g}" for w in result["weights"])
-                rows.append({**data.info, "model": model.name, "split": k, "accuracy": acc, **result})
+                rows.append({**data.info, "model": model.name, "split": k, "accuracy": acc, "macro_f1": f1,
+                             **result})
         save_rows(results_files[model.name], rows)
 
         print(f"  {model.name}: test accuracy {np.mean(test_accs):.3f} +- {np.std(test_accs):.3f}")
@@ -81,6 +80,6 @@ for i, values in my_configs:
             mine = [r for r in rows if r["method"] == method.name]
             coverage, set_size, hit = (np.mean([r[key] for r in mine])
                                        for key in ("coverage", "set_size", "singleton_hit"))
-            print(f"    {method.name:<16} coverage {coverage:.3f}   set size {set_size:.2f}   "
+            print(f"    {method.name:<24} coverage {coverage:.3f}   set size {set_size:.2f}   "
                   f"singleton hit {hit:.3f}", flush=True)
 print(f"{n_ok} / {len(my_configs)} feasible graphs -> {', '.join(str(p) for p in results_files.values())}")

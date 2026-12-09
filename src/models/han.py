@@ -19,11 +19,11 @@ class HAN(ModelManager):
     def __init__(self, cfg: dict[str, Any], data) -> None:
         super().__init__(cfg, data)
         metapaths = data.spec.get("han_metapaths", data.metapaths)
-        self.graphs = [data.relations[p].to(self.device) for p in metapaths]
+        self.metapath_graphs = [data.relations[p].to(self.device) for p in metapaths]
 
-    def build_network(self) -> nn.Module:
+    def build_network(self, graph=None) -> nn.Module:
         m = self.model_cfg
-        return HANNetwork(self.data.x.shape[1], m["hidden"], m["heads"], len(self.data.classes), self.graphs,
+        return HANNetwork(self.data.x.shape[1], m["hidden"], m["heads"], len(self.data.classes), self.metapath_graphs,
                           m["semantic_hidden"], m["dropout"])
 
 

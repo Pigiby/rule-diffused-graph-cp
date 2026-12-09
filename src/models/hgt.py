@@ -22,7 +22,7 @@ class HGT(ModelManager):
         self.hetero = {"x": {t: x.to(self.device) for t, x in h["x"].items()}, "num_nodes": h["num_nodes"],
                        "edges": {et: e.to(self.device) for et, e in h["edges"].items()}}
 
-    def build_network(self) -> nn.Module:
+    def build_network(self, graph=None) -> nn.Module:
         m = self.model_cfg
         return HGTNetwork(self.hetero, self.data.target, m["hidden"], m["heads"], m["layers"],
                           len(self.data.classes), m["dropout"])
