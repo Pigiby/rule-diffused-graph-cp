@@ -33,9 +33,13 @@ class HeterophilicDataManager(GraphDataManager):
 
         # 2. the graph
         gc = cfg["graph"]
-        labels, features, edge_index = generate_graph(
-            params["n_nodes"], cfg["n_classes"], params["out_degree"], self.S,
-            gc["n_features"], gc["centroid_scale"], gc["seed"])
+        try:
+            labels, features, edge_index = generate_graph(
+                params["n_nodes"], cfg["n_classes"], params["out_degree"], self.S,
+                gc["n_features"], gc["centroid_scale"], gc["seed"])
+        except ValueError as e:
+            self.infeasible = str(e)
+            return False
         self.set_graph(labels, features, edge_index, cfg["n_classes"])
 
         # 3. realised statistics and the planted rules as text
@@ -97,13 +101,16 @@ def rule_matrix(n_classes: int, rules: list[dict[str, Any]]) -> np.ndarray:
 
 # ---------------------------------------------------------------------------------------------- the graph
 
-def generate_graph(n_nodes: int, n_classes: int, out_degree: int, S: np.ndarray, n_features: int,
+def generate_graph(n_nodes: int, n_classes: int, out_degree: float, S: np.ndarray, n_features: int,
                    centroid_scale: float, seed: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """labels (n,), features (n, n_features), edge_index (2, m).
 
     labels      uniform over the classes
-    edges       every node y gets out_degree distinct predecessors x != y: class a ~ S[:, class(y)],
-                x uniform among the nodes of class a (self-loops and duplicates are drawn again)
+    edges       directed ER per block (directed SBM): every ordered pair x != y with class(x) = a, class(y) = b
+                gets the edge x -> y independently with p_ab = d S[a, b] / (n_a - [a = b]), d = out_degree.
+                A class-b node then has on average d S[a, b] predecessors of class a, so the expected in-degree is d
+                (≈ Poisson(d)) and P(class(x) = a | x -> y, class(y) = b) = S[a, b]; the out-degree of a class-a
+                node has mean sum_b p_ab (n_b - [a = b]), which depends on the class
     features    class centroid ~ N(0, centroid_scale^2) + N(0, 1) noise
     """
     rng = np.random.default_rng(seed)
@@ -113,33 +120,33 @@ def generate_graph(n_nodes: int, n_classes: int, out_degree: int, S: np.ndarray,
     if np.any(sizes[S.sum(1) > 0] == 0):
         raise ValueError("a class with predecessor mass has no node: raise n_nodes")
 
-    cdf = np.cumsum(S, axis=0)          # cdf[:, b]: cumulative distribution of the predecessor class for class b
-    cdf[-1] = 1.0
-    all_members = np.concatenate(members)                      # nodes sorted by class
-    start = np.concatenate([[0], np.cumsum(sizes)[:-1]])       # where class a starts in all_members
+    cand = sizes[:, None] - np.eye(n_classes, dtype=int)                 # candidate predecessors of a class-b node
+    P = np.divide(out_degree * S, cand, out=np.zeros_like(S), where=cand > 0)
+    if np.any(P > 1):
+        raise ValueError(f"p_ab > 1 (max {P.max():.2f}): raise n_nodes or lower the degree")
 
-    def draw_predecessors(y: np.ndarray) -> np.ndarray:
-        cls = (rng.random(len(y))[:, None] > cdf[:, labels[y]].T).sum(1)        # class a ~ S[:, class(y)]
-        pick = (rng.random(len(y)) * sizes[cls]).astype(np.int64)                # uniform node of class a
-        return all_members[start[cls] + pick]
-
-    dst = np.repeat(np.arange(n_nodes), out_degree)
-    src = draw_predecessors(dst)
-    for _ in range(1000):
-        _, first = np.unique(src.astype(np.int64) * n_nodes + dst, return_index=True)
-        redraw = np.ones(len(src), dtype=bool)
-        redraw[first] = False                                  # duplicates (all but the first copy)
-        redraw |= src == dst                                   # self-loops
-        if not redraw.any():
-            break
-        src[redraw] = draw_predecessors(dst[redraw])
-    else:
-        raise ValueError("could not draw distinct predecessors: out_degree too large for the class sizes")
+    src, dst = [], []
+    for a in range(n_classes):
+        for b in range(n_classes):
+            na, nb = sizes[a], sizes[b]
+            n_pairs = na * nb - (na if a == b else 0)                    # ordered pairs x != y of the block
+            if n_pairs == 0 or P[a, b] == 0:
+                continue
+            m = rng.binomial(n_pairs, P[a, b])                           # G(n, p): number of edges of the block ...
+            k = rng.choice(n_pairs, size=m, replace=False)               # ... then a uniform set of m distinct pairs
+            if a == b:                                                   # pair index -> (i, j), skipping j = i
+                i, j = k // (na - 1), k % (na - 1)
+                j = j + (j >= i)
+            else:
+                i, j = k // nb, k % nb
+            src.append(members[a][i])
+            dst.append(members[b][j])
+    edge_index = np.stack([np.concatenate(src), np.concatenate(dst)]).astype(np.int64)
 
     feat_rng = np.random.default_rng(seed)
     centroids = feat_rng.normal(0.0, centroid_scale, size=(n_classes, n_features))
     features = (centroids[labels] + feat_rng.normal(0.0, 1.0, size=(n_nodes, n_features))).astype(np.float32)
-    return labels, features, np.stack([src, dst]).astype(np.int64)
+    return labels, features, edge_index
 
 
 # ---------------------------------------------------------------------------------------------- statistics

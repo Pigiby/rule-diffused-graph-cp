@@ -11,7 +11,7 @@ from graphs import HeterophilicDataManager
 from models import GCN, H2GCN, DirGNN, MagNet
 
 cfg = json.loads(Path("configs/synthetic/heterophily_sweep.json").read_text())
-results_dir = Path("results/heterophilic_synthetic")
+results_dir = Path("results/heterophilic_synthetic_er")   # ER-per-block graphs (the fixed in-degree ones: heterophilic_synthetic)
 
 # the lists of the config
 g = cfg["grid"]
@@ -25,7 +25,7 @@ n_tasks = int(os.environ.get("SLURM_ARRAY_TASK_COUNT", 1))
 my_configs = [(i, values) for i, values in enumerate(grid, 1) if (i - 1) % n_tasks == task]
 print(f"task {task} of {n_tasks}: {len(my_configs)} of {len(grid)} configurations", flush=True)
 
-# one results file per model (and task): results/heterophilic_synthetic/<model>/results[_task<t>].csv,
+# one results file per model (and task): results/heterophilic_synthetic_er/<model>/results[_task<t>].csv,
 # one row per configuration, split and CP method
 # directed GNNs (the ones shown in the results) and the H2GCN / GCN baselines
 Models = (DirGNN, MagNet, H2GCN, GCN)
