@@ -93,8 +93,8 @@ class Diffusion(ScoreManager):
     RULE+H+S = (RULES, HOM, SIM).
     """
 
-    NAMES = {(HOM,): "DAPS", (HOM, SIM): "SNAPS", (RULES,): "RULE", (RULES, HOM): "RULE+H",
-             (RULES, SIM): "RULE+S", (RULES, HOM, SIM): "RULE+H+S"}
+    NAMES = {(HOM,): "DAPS", (HOM, SIM): "SNAPS", (RULES,): "RULE", (RULES, HOM): "RULE+H", (RULES, SIM): "RULE+S",
+             (RULES, HOM, SIM): "RULE+H+S"}
 
     def __init__(self, cfg: dict[str, Any], data, evidence: Evidence, components: tuple[str, ...],
                  weighting: str = "tuned", use_labels: bool = False) -> None:
