@@ -38,8 +38,9 @@ class GraphDataManager:
 
     def split(self, k: int) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """Stratified split of the labelled nodes, the rest test (sorted indices). Per class, cfg["split"] gives
-        either n_train_per_class / n_val_per_class nodes or train_fraction / val_fraction of the class."""
-        sp = self.cfg["split"]
+        either n_train_per_class / n_val_per_class nodes or train_fraction / val_fraction of the class; a dataset
+        with its own "split" in its spec (heterogeneous) uses that one instead."""
+        sp = getattr(self, "spec", {}).get("split", self.cfg["split"])
         labels = self.y.numpy()
         rng = np.random.default_rng(self.seed(k))
         train, val, test = [], [], []

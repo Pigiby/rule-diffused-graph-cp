@@ -24,7 +24,9 @@ class ConformalManager:
         self.name = scorer.name + ("-tuned" if tuned else "")
 
     def run(self, logits: torch.Tensor, train: torch.Tensor, val: torch.Tensor, test: torch.Tensor,
-            seed: int) -> dict[str, Any]:
+            seed: int, coverage: float | None = None) -> dict[str, Any]:
+        """coverage: the target 1 - alpha (default cfg["cp"]["coverage"])."""
+        coverage = self.cfg["coverage"] if coverage is None else coverage
         y = self.scorer.data.y
         gen = torch.Generator().manual_seed(seed)
         s, ev = self.scorer.scores(logits, torch.cat([train, val]), gen)
@@ -33,7 +35,7 @@ class ConformalManager:
         if self.tuned:
             n_tune = min(self.cfg["max_tune"], len(train))
             tune, pool = perm[:n_tune], perm[n_tune:]
-            weights = self.tune(s, ev, tune)
+            weights = self.tune(s, ev, tune, coverage)
         else:
             pool, weights = perm, self.scorer.default_weights
         s_hat, y_pool = self.scorer.combine(s, ev, weights)[pool], y[pool]
@@ -43,7 +45,7 @@ class ConformalManager:
         for _ in range(self.cfg["n_iters"]):
             p = torch.randperm(len(pool), generator=gen)
             cal, ev_nodes = p[:n_cal], p[n_cal:]
-            q = threshold(s_hat[cal, y_pool[cal]], self.cfg["coverage"])
+            q = threshold(s_hat[cal, y_pool[cal]], coverage)
             rows.append(set_metrics(s_hat[ev_nodes] <= q, y_pool[ev_nodes]))
 
         out: dict[str, Any] = {"method": self.name, "score": self.scorer.score, "weights": weights}
@@ -52,14 +54,14 @@ class ConformalManager:
             out[key], out[f"{key}_std"] = float(np.mean(values)), float(np.std(values))
         return out
 
-    def tune(self, s: torch.Tensor, ev: list[torch.Tensor], tune: torch.Tensor) -> Weights:
+    def tune(self, s: torch.Tensor, ev: list[torch.Tensor], tune: torch.Tensor, coverage: float) -> Weights:
         """The weights of the scorer's grid with the smallest objective on the tune nodes (calibrated on themselves)."""
         y = self.scorer.data.y[tune]
         s_t, ev_t = s[tune], [e[tune] for e in ev]
 
         def size_and_hit(weights: Weights) -> tuple[float, float]:
             sc = self.scorer.combine(s_t, ev_t, weights)
-            q = threshold(sc[torch.arange(len(y)), y], self.cfg["coverage"])
+            q = threshold(sc[torch.arange(len(y)), y], coverage)
             m = set_metrics(sc <= q, y)
             return m["set_size"], m["singleton_hit"]
 
